@@ -268,7 +268,7 @@ function gambarMasuk() {
   const a = layarAktivasi;
   $('#app').innerHTML = `<div class="masuk"><form id="fmasuk"><img src="icon-512.png" alt="Kacamata Cheaa"><h1>Kerjaan admin</h1>
     ${a ? '<label class="f" for="kode">Kode aktivasi</label><input class="in" id="kode" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" required>' : ''}
-    <label class="f" for="pin">${a ? 'Buat PIN baru (admin minimal 6 angka, master 8)' : 'PIN'}</label>
+    <label class="f" for="pin">${a ? 'Buat PIN baru (6 sampai 12 angka)' : 'PIN'}</label>
     <input class="in" id="pin" type="password" inputmode="numeric" autocomplete="${a ? 'new-password' : 'current-password'}" maxlength="12" required>
     ${a ? '<label class="f" for="pin2">Ulangi PIN</label><input class="in" id="pin2" type="password" inputmode="numeric" autocomplete="new-password" maxlength="12" required>' : ''}
     <p class="pesan" role="alert"></p>
