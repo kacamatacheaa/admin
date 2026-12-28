@@ -1,0 +1,17 @@
+{
+  "id": "./",
+  "name": "Kerjaan Admin Kacamata Cheaa",
+  "short_name": "Admin Cheaa",
+  "description": "Daftar kerjaan admin Kacamata Cheaa Optical",
+  "lang": "id",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ff94d6",
+  "theme_color": "#ff94d6",
+  "icons": [
+    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}
