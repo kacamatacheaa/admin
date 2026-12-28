@@ -297,7 +297,7 @@ function formLibur() {
 }
 function barisRutin(x) {
   return `<li class="kerja" data-r="${esc(x.id)}"><div class="isi"><h2>${esc(x.judul)}</h2>${x.deskripsi ? `<p class="des">${esc(x.deskripsi)}</p>` : ''}
-    <p class="ket">${esc(x.namaAdmin)}, setiap hari${x.target > 1 ? `, minimal ${x.target} kali` : ''}${x.target > 1 && x.jarak ? `, jarak ${String(x.jarak).replace('.', ',')} jam` : ''}</p>
+    <p class="ket">${esc(x.namaAdmin)}, setiap hari${x.jam ? ', mulai otomatis ' + x.jam.replace(':', '.') : ''}${x.target > 1 ? `, minimal ${x.target} kali` : ''}${x.target > 1 && x.jarak ? `, jarak ${String(x.jarak).replace('.', ',')} jam` : ''}</p>
     <div class="aksi"><button class="t kecil" data-a="ubahRutin">Ubah</button><button class="t kecil" data-a="fstop">Hentikan</button></div></div></li>`;
 }
 function baris(k) {
@@ -311,7 +311,7 @@ function baris(k) {
     ${k.perbaikan && !beres ? `<p class="perbaiki"><b>Perlu diperbaiki:</b> ${esc(k.perbaikan)}</p>` : ''}
     ${k.infoJeda?.status === 'tolak' ? `<p class="perbaiki"><b>Jeda ditolak</b>${k.infoJeda.catatan ? ': ' + esc(k.infoJeda.catatan) : ''}</p>` : ''}
     ${m && Array.isArray(k.jeda) ? k.jeda.filter(j => j.status === 'tunggu' || (!j.selesai && !beres)).map(j => blokJeda(k, j)).join('') : ''}
-    ${m || beres ? '' : `<div class="aksi">${k.status === 'Baru' ? (jam ? `<p class="ket">Bisa dimulai lagi pukul ${jam}</p>` : `<button class="t utama" data-a="mulai" data-id="${esc(k.id)}">${k.hitung ? 'Mulai yang ke-' + (k.hitung + 1) : 'Mulai kerjakan'}</button>`)
+    ${m || beres ? '' : `<div class="aksi">${k.status === 'Baru' && k.oto ? `<p class="ket" style="flex-basis:100%;margin:0">Mulai otomatis pukul ${k.oto}</p>` : ''}${k.status === 'Baru' ? (jam && k.oto ? '' : jam ? `<p class="ket">Bisa dimulai lagi pukul ${jam}</p>` : `<button class="t utama" data-a="mulai" data-id="${esc(k.id)}">${k.hitung ? 'Mulai yang ke-' + (k.hitung + 1) : 'Mulai kerjakan'}</button>`)
       : k.status === 'Dijeda' ? `<button class="t utama" data-a="lanjut" data-id="${esc(k.id)}">Lanjutkan</button><button class="t" data-a="beres" data-id="${esc(k.id)}">Selesai</button>`
       : `<button class="t utama" data-a="unggah" data-id="${esc(k.id)}">Unggah bukti</button><button class="t" data-a="beres" data-id="${esc(k.id)}">Selesai</button><button class="t" data-a="jeda" data-id="${esc(k.id)}">Jeda</button>`}</div>`}
     ${!m && k.target && k.status === 'Selesai' && k.tanggal === D.hariIni && k.rutin ? `<div class="aksi"><button class="t kecil" data-a="lagi" data-id="${esc(k.id)}">Kerjakan lagi</button></div>` : ''}
@@ -326,11 +326,11 @@ function lensa(k) {
     if (k.status === 'Terlewat') return `<div class="lensa lewat"><b>${n}</b><span>kali, kurang</span></div>`;
     return `<div class="lensa"><b>${lama(k.detik).replace(' jam ', ' jam<br>')}</b><span>${n} kali</span></div>`;
   }
-  if (k.status === 'Baru') return `<div class="lensa belum"><span>Belum dimulai</span></div>`;
+  if (k.status === 'Baru') return `<div class="lensa belum"><span>${k.oto ? 'Mulai pukul ' + k.oto : 'Belum dimulai'}</span></div>`;
   if (k.status === 'Dikerjakan') return `<div class="lensa jalan"><b data-jam="${esc(k.id)}">${digital(berjalan(k))}</b><span>Dikerjakan</span></div>`;
   if (k.status === 'Dijeda') return `<div class="lensa jeda"><b>${digital(k.detik)}</b><span>Dijeda</span></div>`;
   if (k.status === 'Libur') return `<div class="lensa polos"><span>Libur</span></div>`;
-  if (k.status === 'Terlewat') return `<div class="lensa lewat">${k.mulai ? `<b>${lama(k.detik).replace(' jam ', ' jam<br>')}</b><span>Tidak selesai</span>` : '<span>Tidak dikerjakan</span>'}</div>`;
+  if (k.status === 'Terlewat') return `<div class="lensa lewat">${k.mulai ? (k.otomatis ? '<span>Tidak selesai</span>' : `<b>${lama(k.detik).replace(' jam ', ' jam<br>')}</b><span>Tidak selesai</span>`) : '<span>Tidak dikerjakan</span>'}</div>`;
   if (k.tanpaTimer) return `<div class="lensa polos"><span>Dicatat tanpa timer</span></div>`;
   return `<div class="lensa"><b>${lama(k.detik).replace(' jam ', ' jam<br>')}</b><span>Selesai</span></div>`;
 }
@@ -356,7 +356,9 @@ const tutup = () => $('#dlg').close();
 const PESAN = '<p class="pesan" role="alert"></p>';
 const idBaru = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => (b % 36).toString(36)).join('');
 
-const opsiRutin = (target, jarak) => `<div class="dua"><div><label class="f" for="target">Minimal berapa kali sehari?</label><input class="in" id="target" type="number" inputmode="numeric" min="1" max="24" step="1" required value="${target}"></div>
+const opsiRutin = (target, jarak, jam) => `<label class="f" for="jam">Mulai otomatis pukul</label><input class="in" id="jam" type="time" value="${jam}">
+  <p class="ket">Timer jalan sendiri di jam ini, walaupun aplikasi belum dibuka. Kosongkan kalau admin harus menekan Mulai.</p>
+  <div class="dua"><div><label class="f" for="target">Minimal berapa kali sehari?</label><input class="in" id="target" type="number" inputmode="numeric" min="1" max="24" step="1" required value="${target}"></div>
   <div><label class="f" for="jarak">Jarak antar pengerjaan (jam)</label><input class="in" id="jarak" type="number" inputmode="decimal" min="0" max="12" step="0.5" value="${jarak}" placeholder="Bebas"></div></div>
   <p class="ket">Kalau minimal 4 kali, kerjaan tetap ada di daftar sampai diselesaikan 4 kali. Jarak boleh kosong.</p>`;
 function formKerjaan(k, rutin) {
@@ -367,9 +369,9 @@ function formKerjaan(k, rutin) {
     <label class="f" for="judul">Judul</label><input class="in" id="judul" maxlength="150" required value="${esc(k?.judul)}" placeholder="Contoh: Foto 10 frame baru">
     <label class="f" for="des">Deskripsi</label><textarea class="in" id="des" maxlength="5000">${esc(k?.deskripsi)}</textarea>
     ${!k && m ? (admin.length > 1 ? `<label class="f" for="untuk">Untuk</label><select class="in" id="untuk">${admin.map(a => `<option value="${esc(a.id)}" ${a.id === saringan ? 'selected' : ''}>${esc(a.nama)}</option>`).join('')}</select>` : `<input type="hidden" id="untuk" value="${esc(admin[0].id)}">`) : ''}
-    ${rutin ? opsiRutin(k.target || 1, k.jarak || '') : ''}
+    ${rutin ? opsiRutin(k.target || 1, k.jarak || '', k.jam || '') : ''}
     ${!k && m ? (D.rutin ? `<div class="pilih"><label><input type="checkbox" id="rutin" ${tab === 'rutin' ? 'checked' : ''}>Ulangi setiap hari</label>
-      <p class="ket" style="margin-top:0">Muncul lagi setiap pagi dengan timer dari nol. Riwayat hari sebelumnya tetap tersimpan.</p></div><div id="opsi" ${tab === 'rutin' ? '' : 'hidden'}>${opsiRutin(1, '')}</div>` : '<p class="ket">Kerjaan rutin aktif setelah Code.gs di server diperbarui.</p>') : ''}
+      <p class="ket" style="margin-top:0">Muncul lagi setiap pagi dengan timer dari nol. Riwayat hari sebelumnya tetap tersimpan.</p></div><div id="opsi" ${tab === 'rutin' ? '' : 'hidden'}>${opsiRutin(1, '', '08:00')}</div>` : '<p class="ket">Kerjaan rutin aktif setelah Code.gs di server diperbarui.</p>') : ''}
     ${!k && !m ? `<fieldset class="pilih"><legend>Kapan dikerjakan?</legend>
       <label><input type="radio" name="mode" value="mulai" checked>Mulai sekarang</label>
       <label><input type="radio" name="mode" value="nanti">Nanti</label>
@@ -434,7 +436,7 @@ function rincian(k) {
     ${k.deskripsi ? `<p class="penuh">${esc(k.deskripsi)}</p>` : ''}
     ${k.perbaikan && !beres ? `<p class="perbaiki"><b>Perlu diperbaiki:</b> ${esc(k.perbaikan)}</p>` : ''}
     ${m ? `<dl><dt>Admin</dt><dd>${esc(k.namaAdmin)}</dd><dt>Ditulis</dt><dd>${jamTeks(k.dibuat)}</dd>
-      ${k.tanpaTimer ? '' : `<dt>Mulai</dt><dd>${jamTeks(k.mulai)}</dd>`}<dt>Selesai</dt><dd>${k.status === 'Libur' ? 'Libur' : lewatHari ? KET_LEWAT : jamTeks(k.selesai)}</dd>
+      ${k.tanpaTimer ? '' : `<dt>Mulai</dt><dd>${jamTeks(k.mulai)}${k.otomatis ? ' (otomatis)' : ''}</dd>`}<dt>Selesai</dt><dd>${k.status === 'Libur' ? 'Libur' : lewatHari ? KET_LEWAT : jamTeks(k.selesai)}</dd>
       ${k.target ? `<dt>Jumlah</dt><dd>${k.hitung} dari minimal ${k.target} kali</dd>` : ''}
       <dt>${k.target ? 'Total lama' : 'Lama'}</dt><dd>${k.target ? (k.hitung ? lama(lalu(k)) : 'Belum ada yang selesai') : k.tanpaTimer ? 'Dicatat tanpa timer' : k.jalan ? `<span data-jam="${esc(k.id)}">${digital(berjalan(k))}</span>` : k.mulai ? lama(k.detik) : 'Belum dimulai'}</dd></dl>${Array.isArray(k.jeda) && (k.jeda.length || k.jedaLama) ? `<h3>Jeda</h3>${k.jedaLama ? `<p class="penuh">${esc(k.jedaLama)}</p>` : ''}${k.jeda.map(j => blokJeda(k, j)).join('')}` : ''}` : ''}
     ${k.putaran?.length ? `<h3>Setiap pengerjaan</h3>${k.putaran.map((x, i) => `<div class="izin"><p><b>Ke-${i + 1}: ${lama(x.detik)}</b></p><p class="ket">${jamPendek(x.mulai)} sampai ${jamPendek(x.selesai)}, ${x.bukti === 'File' ? 'ada bukti' : x.bukti === 'Grup WA' ? 'bukti di grup WA' : 'tanpa bukti'}${x.catatan ? '<br>' + esc(x.catatan) : ''}</p></div>`).join('')}` : ''}
@@ -642,7 +644,7 @@ document.addEventListener('submit', e => {
   if (f.id === 'flibur') lewat(b, async () => { await kirim('libur', { admin: v('#ladm'), tanggal: v('#ltgl'), aktif: true }); formLibur(); kabar('Hari libur disimpan.'); });
   if (f.id === 'fadmin') lewat(b, async () => { await kirim('akunTambah', { nama: v('#nadmin') }); formAdmin(); });
   if (f.id === 'fkerja') lewat(b, async () => {
-    const id = f.dataset.id, isi = { id, judul: v('#judul'), deskripsi: v('#des'), target: v('#target'), jarak: v('#jarak') };
+    const id = f.dataset.id, isi = { id, judul: v('#judul'), deskripsi: v('#des'), target: v('#target'), jarak: v('#jarak'), jam: v('#jam') };
     if (f.dataset.ubah) { await kirim(f.dataset.ubah, isi); tutup(); kabar('Perubahan disimpan.'); return; }
     const mode = f.querySelector('[name=mode]:checked')?.value;
     if (mode === 'selesai') return formSelesai({ id, judul: isi.judul, status: 'Baru', file: [] }, true, { ...isi, mode });
