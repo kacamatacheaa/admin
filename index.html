@@ -313,7 +313,7 @@ function baris(k) {
     ${m && Array.isArray(k.jeda) ? k.jeda.filter(j => j.status === 'tunggu' || (!j.selesai && !beres)).map(j => blokJeda(k, j)).join('') : ''}
     ${m || beres ? '' : `<div class="aksi">${k.status === 'Baru' && k.jadwal ? `<p class="ket" style="flex-basis:100%;margin:0">Mulai otomatis ${jamTeks(k.jadwal)}</p>` : ''}${k.status === 'Baru' && k.oto ? `<p class="ket" style="flex-basis:100%;margin:0">Mulai otomatis pukul ${k.oto}</p>` : ''}${k.status === 'Baru' ? (jam && k.oto ? '' : jam ? `<p class="ket">Bisa dimulai lagi pukul ${jam}</p>` : `<button class="t utama" data-a="mulai" data-id="${esc(k.id)}">${k.hitung ? 'Mulai yang ke-' + (k.hitung + 1) : 'Mulai kerjakan'}</button>`)
       : k.status === 'Dijeda' ? `<button class="t utama" data-a="lanjut" data-id="${esc(k.id)}">Lanjutkan</button><button class="t" data-a="beres" data-id="${esc(k.id)}">Selesai</button>`
-      : `<button class="t utama" data-a="unggah" data-id="${esc(k.id)}">Unggah bukti</button><button class="t" data-a="beres" data-id="${esc(k.id)}">Selesai</button>`}</div>`}
+      : `<button class="t utama" data-a="unggah" data-id="${esc(k.id)}">Unggah bukti</button><button class="t" data-a="beres" data-id="${esc(k.id)}">Selesai</button><button class="t" data-a="jeda" data-id="${esc(k.id)}">Jeda</button>`}</div>`}
     ${!m && k.target && k.status === 'Selesai' && k.tanggal === D.hariIni && k.rutin ? `<div class="aksi"><button class="t kecil" data-a="lagi" data-id="${esc(k.id)}">Kerjakan lagi</button></div>` : ''}
   </div>${m ? lensa(k) : ''}</li>`;
 }
