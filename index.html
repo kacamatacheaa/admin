@@ -52,7 +52,16 @@ button { cursor:pointer; }
 .saring select { min-height:44px; border:2px solid var(--garis); border-radius:10px; background:#fff; padding:6px 10px; margin-left:auto; max-width:45%; }
 
 ul.daftar { list-style:none; margin:0; padding:0 0 110px; }
-.hari { font-size:15px; font-weight:800; margin:22px 0 0; color:var(--tinta2); }
+.lipat button { width:100%; display:flex; align-items:center; gap:10px; min-height:54px; padding:8px 0; border:0; border-bottom:1.5px solid var(--garis); background:none; text-align:left; }
+.lipat span { flex:1; min-width:0; font-weight:800; }
+.lipat small { font-size:14px; color:var(--tinta2); text-align:right; } .lipat small b { color:var(--merah); display:inline-block; }
+.lipat svg { width:20px; height:20px; flex:none; fill:none; stroke:currentColor; stroke-width:3; stroke-linecap:round; stroke-linejoin:round; }
+.lipat [aria-expanded=true] svg { transform:rotate(90deg); }
+.lipat.hr [aria-expanded=true] { border-color:var(--hitam); }
+.lipat.bl span { font-size:18px; font-weight:900; } .lipat.th span { font-size:20px; font-weight:900; }
+.lipat.bl button, .lipat.th button { background:var(--lembut); border:0; border-radius:12px; padding-inline:14px; margin-top:12px; }
+.dalam ul { list-style:none; margin:0; padding:0 0 6px 12px; }
+.tunggu { padding:14px 0; }
 .kerja { display:flex; gap:14px; align-items:flex-start; padding:16px 0; border-bottom:1.5px solid var(--garis); }
 .kerja .isi { flex:1; min-width:0; }
 .kerja h2 { margin:0; font-size:18px; font-weight:800; line-height:1.3; overflow-wrap:anywhere; }
@@ -119,6 +128,7 @@ textarea.in { min-height:110px; resize:vertical; display:block; }
 #jepret { width:74px; height:74px; border-radius:50%; border:6px solid #000; box-shadow:0 0 0 4px #fff; background:var(--kuning); }
 #jepret:active { transform:scale(.93); } #jepret:disabled { opacity:.4; }
 #kam :focus-visible { outline-color:var(--kuning); outline-offset:5px; }
+.berkas .petak img { position:absolute; } .kerja .teks { padding:0; text-align:left; }
 .lihat img { width:100%; max-height:70dvh; object-fit:contain; display:block; background:var(--lembut); border-radius:10px; }
 dl { display:grid; grid-template-columns:auto 1fr; gap:6px 18px; margin:16px 0; padding:14px 16px; background:var(--lembut); border-radius:12px; }
 dt { color:var(--tinta2); } dd { margin:0; font-weight:800; overflow-wrap:anywhere; }
@@ -165,6 +175,11 @@ const IKON = {
 let token = simpan.baca('token'), D = token ? simpan.baca('data') : null;
 let tab = 'aktif', bulan = null, saringan = '', selisih = 0, sibuk = 0, nomor = 0, mintaPasang = null, layarAktivasi = false;
 const isiFile = new Map();
+const arsip = new Map();     // riwayat bulan lama yang sudah dimuat: '2026-11' -> daftar, 'muat', atau 'gagal'
+const bukaTutup = new Map(); // kelompok riwayat yang dibuka atau ditutup pengguna
+let versiArsip = 0;
+const kosongkanArsip = () => { arsip.clear(); versiArsip++; };
+const cariK = id => D?.kerjaan.find(x => x.id === id) || [...arsip.values()].flatMap(v => Array.isArray(v) ? v : []).find(x => x.id === id);
 const tuntas = k => k.status === 'Selesai' || k.status === 'Terlewat' || k.status === 'Libur';
 const master = () => D?.saya.peran === 'Master';
 
@@ -184,7 +199,8 @@ async function kirim(aksi, isi = {}) {
   if (!h.ok) throw new Error(h.pesan);
   if (h.token) { token = h.token; simpan.tulis('token', token); }
   // Jawaban lama yang datang terlambat tidak boleh menimpa yang baru
-  if (h.kerjaan && no >= (kirim.terakhir || 0)) {
+  if (h.kerjaan && !['data', 'login', 'aktivasi'].includes(aksi)) kosongkanArsip();
+  if (h.kerjaan && !isi.arsip && no >= (kirim.terakhir || 0)) {
     kirim.terakhir = no; D = h;
     if (h.sekarang) selisih = h.sekarang - Date.now();
     simpan.tulis('data', h); gambar();
@@ -194,7 +210,7 @@ async function kirim(aksi, isi = {}) {
 function putar() { $('#segar')?.classList.toggle('muat', sibuk > 0); }
 function keluar(pesan) {
   token = null; D = null; bulan = null; saringan = ''; tab = 'aktif'; isiFile.clear();
-  simpan.tulis('token', null); simpan.tulis('data', null); kosongkan(); kini = null; if (K.open) K.close(); $('#dlg').close(); gambar(); if (pesan) kabar(pesan);
+  simpan.tulis('token', null); simpan.tulis('data', null); kosongkanArsip(); bukaTutup.clear(); kosongkan(); kini = null; if (K.open) K.close(); $('#dlg').close(); gambar(); if (pesan) kabar(pesan);
 }
 let jamToast;
 function kabar(s) {
@@ -233,15 +249,11 @@ function gambar() {
   const aktif = semua.filter(k => !tuntas(k)), selesai = semua.filter(tuntas);
   const urut = { Dikerjakan: 0, Dijeda: 1, Baru: 2 };
   aktif.reverse().sort((a, b) => urut[a.status] - urut[b.status]);
-  selesai.reverse().sort((a, b) => m ? b.selesai - a.selesai : b.tanggal.localeCompare(a.tanggal));
-  const bl = bulan || D.hariIni.slice(0, 7), rutin = m ? (D.rutin || []).filter(x => !saringan || x.admin === saringan) : [];
+  const r = tab === 'selesai' ? riwayat(selesai) : '';
+  const rutin = m ? (D.rutin || []).filter(x => !saringan || x.admin === saringan) : [];
   if (tab === 'rutin' && !(m && D.rutin)) tab = 'aktif';
   const daftar = tab === 'aktif' ? aktif : tab === 'rutin' ? rutin : selesai;
-  let isi = '', hari = '';
-  for (const k of daftar) {
-    if (tab === 'selesai' && k.tanggal !== hari) { hari = k.tanggal; isi += `<li class="hari">${hari === D.hariIni ? 'Hari ini' : tglTeks(hari)}</li>`; }
-    isi += tab === 'rutin' ? barisRutin(k) : baris(k);
-  }
+  const isi = tab === 'selesai' ? r : daftar.map(k => tab === 'rutin' ? barisRutin(k) : baris(k)).join('');
   $('#app').innerHTML = `
   <header class="atas"><div class="lebar">
     <div class="nama"><h1>Kerjaan admin</h1><p>${m ? 'Akun master' : 'Halo, ' + esc(D.saya.nama)}</p></div>
@@ -258,29 +270,64 @@ function gambar() {
       </div>
       <button class="t utama" data-a="baru">${m ? 'Beri kerjaan' : 'Tulis kerjaan'}</button>
     </div>
-    ${tab === 'selesai' || (m && D.akun.length > 1) ? `<div class="saring">
-      ${tab === 'selesai' ? `<button class="bulat" data-a="bulan" data-g="-1" aria-label="Bulan sebelumnya">${IKON.kiri}</button><b>${NAMA_BULAN[+bl.slice(5) - 1]} ${bl.slice(0, 4)}</b>
-      <button class="bulat" data-a="bulan" data-g="1" aria-label="Bulan berikutnya" ${bl >= D.hariIni.slice(0, 7) ? 'disabled style="opacity:.25"' : ''}>${IKON.kanan}</button>` : ''}
+    ${m && D.akun.length > 1 ? `<div class="saring">
       ${m && D.akun.length > 1 ? `<select id="saring" aria-label="Tampilkan admin"><option value="">Semua admin</option>${D.akun.map(a => `<option value="${esc(a.id)}" ${a.id === saringan ? 'selected' : ''}>${esc(a.nama)}</option>`).join('')}</select>` : ''}
     </div>` : ''}
     ${m && tab !== 'selesai' ? barLibur() : ''}
     ${D.liburHariIni && tab === 'aktif' ? '<div class="libur"><p>Hari ini ditandai libur. Kerjaan rutin tidak perlu dikerjakan.</p></div>' : ''}
-    ${daftar.length ? `<ul class="daftar">${isi}</ul>` : kosong(m)}
+    ${isi ? `<ul class="daftar">${isi}</ul>` : kosong(m)}
   </main>`;
+}
+/* Riwayat: bulan ini langsung per hari, bulan lalu per bulan, tahun lalu per tahun lalu bulan */
+const terbuka = (g, awal) => bukaTutup.has(g) ? bukaTutup.get(g) : !!awal;
+const kepala = (g, tingkat, judul, ket, buka) => `<li class="lipat ${tingkat}"><button data-a="lipat" data-g="${g}" aria-expanded="${buka}"><span>${judul}</span><small>${ket}</small>${IKON.kanan}</button></li>`;
+function perHari(daftar, awal) {
+  const hari = new Map(), m = master();
+  daftar.slice().reverse().sort((a, b) => m ? b.selesai - a.selesai : b.tanggal.localeCompare(a.tanggal))
+    .forEach(k => hari.has(k.tanggal) ? hari.get(k.tanggal).push(k) : hari.set(k.tanggal, [k]));
+  return [...hari].map(([t, isi]) => {
+    const buka = terbuka(t, t === awal), kurang = isi.filter(k => k.status === 'Terlewat').length;
+    return kepala(t, 'hr', t === D.hariIni ? 'Hari ini, ' + tglTeks(t) : tglTeks(t), isi.length + ' kerjaan' + (kurang ? `, <b>${kurang} tidak selesai</b>` : ''), buka) + (buka ? isi.map(baris).join('') : '');
+  }).join('');
+}
+function riwayat(bulanIni) {
+  const kini = D.bulan, tahunIni = kini.slice(0, 4), jumlah = new Map();
+  for (const x of D.ringkas || []) if (x.bulan < kini && (!saringan || x.admin === saringan)) jumlah.set(x.bulan, (jumlah.get(x.bulan) || 0) + x.n);
+  const perBulan = b => {
+    const buka = terbuka(b), v = arsip.get(b), nama = NAMA_BULAN[+b.slice(5) - 1] + ' ' + b.slice(0, 4);
+    if (buka && !v) muatBulan(b);
+    const isi = !buka ? '' : Array.isArray(v) ? perHari(v.filter(k => !saringan || k.admin === saringan))
+      : `<li class="ket tunggu">${v === 'gagal' ? 'Gagal memuat. Tutup lalu buka lagi bulan ini.' : 'Memuat...'}</li>`;
+    return kepala(b, 'bl', nama, jumlah.get(b) + ' kerjaan', buka) + (isi && `<li class="dalam"><ul>${isi}</ul></li>`);
+  };
+  const bulanan = [...jumlah.keys()].sort().reverse();
+  let html = perHari(bulanIni, D.hariIni) + bulanan.filter(b => b.startsWith(tahunIni)).map(perBulan).join('');
+  for (const th of [...new Set(bulanan.map(b => b.slice(0, 4)))].filter(t => t < tahunIni)) {
+    const isi = bulanan.filter(b => b.startsWith(th)), buka = terbuka(th);
+    html += kepala(th, 'th', 'Tahun ' + th, isi.reduce((n, b) => n + jumlah.get(b), 0) + ' kerjaan', buka) + (buka ? `<li class="dalam"><ul>${isi.map(perBulan).join('')}</ul></li>` : '');
+  }
+  return html;
+}
+function muatBulan(b) {
+  const versi = versiArsip;
+  arsip.set(b, 'muat');
+  // ditunda sebentar supaya tidak berjalan di tengah penggambaran layar
+  setTimeout(() => kirim('data', { bulan: b, arsip: true }).then(h => h.kerjaan.filter(k => tuntas(k) && k.tanggal.startsWith(b)), () => 'gagal')
+    .then(v => { if (!token) return; if (versi === versiArsip) arsip.set(b, v); if (tab === 'selesai') gambar(); }));
 }
 function kosong(m) {
   if (m && !D.akun.length) return '<div class="kosong"><h2>Tambahkan admin dulu</h2><p>Setiap admin mendapat kode untuk membuat PIN sendiri.</p><button class="t" data-a="admin">Tambah admin</button></div>';
-  if (tab === 'selesai') return '<div class="kosong"><h2>Belum ada riwayat</h2><p>Kerjaan yang selesai di bulan ini akan muncul di sini.</p></div>';
+  if (tab === 'selesai') return '<div class="kosong"><h2>Belum ada riwayat</h2><p>Kerjaan yang selesai akan muncul di sini, dikelompokkan per hari.</p></div>';
   if (tab === 'rutin') return '<div class="kosong"><h2>Belum ada kerjaan rutin</h2><p>Tekan "Beri kerjaan", lalu centang "Ulangi setiap hari".</p></div>';
   return `<div class="kosong"><h2>Tidak ada kerjaan tersisa</h2><p>${m ? 'Tekan "Beri kerjaan" untuk menambah yang baru.' : 'Kerjaan baru akan muncul di sini. Bisa juga menulis kerjaan sendiri.'}</p></div>`;
 }
 const KET_LEWAT = 'Tidak diselesaikan hari itu';
 const ketBukti = k => k.file.length ? k.file.length + ' bukti diunggah' : k.bukti === 'Grup WA' ? 'Bukti ada di grup WA' : 'Tanpa bukti';
 const liburHari = (admin, tgl) => (D.libur || []).some(l => l.admin === admin && l.tanggal === tgl);
-/** Satu baris untuk setiap admin yang punya kerjaan rutin */
+/** Satu baris untuk setiap admin yang aktif */
 function barLibur() {
   if (!D.libur) return '';
-  const punya = D.akun.filter(a => a.aktif && (!saringan || a.id === saringan) && D.rutin.some(x => x.admin === a.id));
+  const punya = D.akun.filter(a => a.aktif && (!saringan || a.id === saringan));
   if (!punya.length) return '';
   return punya.map(a => { const l = liburHari(a.id, D.hariIni);
     return `<div class="libur ${l ? 'ya' : ''}"><p>${esc(a.nama)} ${l ? '<b>libur hari ini</b>' : 'masuk hari ini'}</p>
@@ -289,7 +336,7 @@ function barLibur() {
 }
 function formLibur() {
   const admin = D.akun.filter(a => a.aktif), daftar = [...D.libur].sort((a, b) => b.tanggal.localeCompare(a.tanggal));
-  buka('Hari libur', `<form id="flibur"><p class="ket" style="margin-top:0">Hanya untuk kerjaan rutin di tanggal itu. Kerjaan biasa tetap berjalan.</p>
+  buka('Hari libur', `<form id="flibur"><p class="ket" style="margin-top:0">Di tanggal itu kerjaan rutin dilewati, dan kerjaan yang dijeda tidak jalan lagi otomatis. Kerjaan biasa yang sedang berjalan tidak berubah.</p>
     ${admin.length > 1 ? `<label class="f" for="ladm">Admin</label><select class="in" id="ladm">${admin.map(a => `<option value="${esc(a.id)}">${esc(a.nama)}</option>`).join('')}</select>` : `<input type="hidden" id="ladm" value="${esc(admin[0]?.id)}">`}
     <label class="f" for="ltgl">Tanggal</label><input class="in" type="date" id="ltgl" value="${D.hariIni}" required>
     ${PESAN}<div class="kaki"><button class="t utama">Tandai libur</button></div>
@@ -307,13 +354,15 @@ function baris(k) {
   return `<li class="kerja"><div class="isi">
     <h2><button data-a="rinci" data-id="${esc(k.id)}">${esc(k.judul)}</button></h2>
     ${k.deskripsi ? `<p class="des">${esc(k.deskripsi)}</p>` : ''}
-    <p class="ket">${asal}${k.rutin ? ', rutin setiap hari' : ''}${k.target && !m ? `<br><b>Sudah ${k.hitung} dari minimal ${k.target} kali</b>` : ''}${!m && k.status === 'Dijeda' ? `<br><b>Sedang dijeda${k.infoJeda ? ': ' + esc(k.infoJeda.teks || k.infoJeda.alasan) : ''}</b>${k.infoJeda?.status === 'tunggu' ? '<br>Menunggu izin master' : ''}` : ''}${lewatHari ? (m ? '' : `<br><b>${k.status === 'Libur' ? 'Libur' : KET_LEWAT}</b>`) : beres ? '<br>' + ketBukti(k) : ''}</p>
-    ${k.perbaikan && !beres ? `<p class="perbaiki"><b>Perlu diperbaiki:</b> ${esc(k.perbaikan)}</p>` : ''}
+    ${k.foto?.length ? `<button class="teks" data-a="rinci" data-id="${esc(k.id)}">Lihat ${k.foto.length} foto petunjuk</button>` : ''}
+    <p class="ket">${asal}${k.rutin ? ', rutin setiap hari' : ''}${k.target && !m ? `<br><b>Sudah ${k.hitung} dari minimal ${k.target} kali</b>` : ''}${!m && k.status === 'Dijeda' ? `<br><b>Sedang dijeda${k.infoJeda ? ': ' + esc(k.infoJeda.teks || k.infoJeda.alasan) : ''}</b>${k.infoJeda?.status === 'tunggu' ? '<br>Menunggu izin master' : ''}` : ''}${k.status === 'Dijeda' && k.lanjutOto ? `<br>Jalan lagi otomatis ${jamTeks(k.lanjutOto)}` : ''}${lewatHari ? (m ? '' : `<br><b>${k.status === 'Libur' ? 'Libur' : KET_LEWAT}</b>`) : beres ? '<br>' + ketBukti(k) : ''}</p>
+    ${k.perbaikan && !beres ? `<div class="perbaiki"><b>Revisi:</b> ${esc(k.perbaikan)}${k.revisi?.at(-1)?.foto.length ? `<br><button class="teks" data-a="rinci" data-id="${esc(k.id)}">Lihat ${k.revisi.at(-1).foto.length} foto revisi</button>` : ''}</div>` : ''}
     ${k.infoJeda?.status === 'tolak' ? `<p class="perbaiki"><b>Jeda ditolak</b>${k.infoJeda.catatan ? ': ' + esc(k.infoJeda.catatan) : ''}</p>` : ''}
     ${m && Array.isArray(k.jeda) ? k.jeda.filter(j => j.status === 'tunggu' || (!j.selesai && !beres)).map(j => blokJeda(k, j)).join('') : ''}
     ${m || beres ? '' : `<div class="aksi">${k.status === 'Baru' && k.jadwal ? `<p class="ket" style="flex-basis:100%;margin:0">Mulai otomatis ${jamTeks(k.jadwal)}</p>` : ''}${k.status === 'Baru' && k.oto ? `<p class="ket" style="flex-basis:100%;margin:0">Mulai otomatis pukul ${k.oto}</p>` : ''}${k.status === 'Baru' ? (jam && k.oto ? '' : jam ? `<p class="ket">Bisa dimulai lagi pukul ${jam}</p>` : `<button class="t utama" data-a="mulai" data-id="${esc(k.id)}">${k.hitung ? 'Mulai yang ke-' + (k.hitung + 1) : 'Mulai kerjakan'}</button>`)
       : k.status === 'Dijeda' ? `<button class="t utama" data-a="lanjut" data-id="${esc(k.id)}">Lanjutkan</button><button class="t" data-a="beres" data-id="${esc(k.id)}">Selesai</button>`
       : `<button class="t utama" data-a="unggah" data-id="${esc(k.id)}">Unggah bukti</button><button class="t" data-a="beres" data-id="${esc(k.id)}">Selesai</button><button class="t" data-a="jeda" data-id="${esc(k.id)}">Jeda</button>`}</div>`}
+    ${m && k.status === 'Selesai' ? `<div class="aksi"><button class="t kecil" data-a="fulang" data-id="${esc(k.id)}">Revisi</button></div>` : ''}
     ${!m && k.target && k.status === 'Selesai' && k.tanggal === D.hariIni && k.rutin ? `<div class="aksi"><button class="t kecil" data-a="lagi" data-id="${esc(k.id)}">Kerjakan lagi</button></div>` : ''}
   </div>${m ? lensa(k) : ''}</li>`;
 }
@@ -369,10 +418,12 @@ const opsiRutin = (target, jarak, jam) => `<label class="f" for="jam">Mulai otom
 function formKerjaan(k, rutin) {
   const m = master(), admin = m ? D.akun.filter(a => a.aktif) : [];
   if (m && !k && !admin.length) return formAdmin();
-  buka(rutin ? 'Ubah kerjaan rutin' : k ? 'Ubah kerjaan' : m ? 'Beri kerjaan' : 'Tulis kerjaan', `<form id="fkerja" data-id="${esc(k?.id || idBaru())}" data-ubah="${rutin ? 'rutinUbah' : k ? 'ubah' : ''}">
+  const idK = k?.id || idBaru();
+  buka(rutin ? 'Ubah kerjaan rutin' : k ? 'Ubah kerjaan' : m ? 'Beri kerjaan' : 'Tulis kerjaan', `<form id="fkerja" data-id="${esc(idK)}" data-ubah="${rutin ? 'rutinUbah' : k ? 'ubah' : ''}">
     ${!rutin && k?.rutin && m ? '<p class="ket">Perubahan ini hanya untuk hari itu. Untuk seterusnya, ubah lewat tab Rutin.</p>' : ''}
     <label class="f" for="judul">Judul</label><input class="in" id="judul" maxlength="150" required value="${esc(k?.judul)}" placeholder="Contoh: Foto 10 frame baru">
     <label class="f" for="des">Deskripsi</label><textarea class="in" id="des" maxlength="5000">${esc(k?.deskripsi)}</textarea>
+    ${m && D.bisaFoto ? mulaiFoto(idK, k?.foto, rutin) : ''}
     ${!k && m ? (admin.length > 1 ? `<label class="f" for="untuk">Untuk</label><select class="in" id="untuk">${admin.map(a => `<option value="${esc(a.id)}" ${a.id === saringan ? 'selected' : ''}>${esc(a.nama)}</option>`).join('')}</select>` : `<input type="hidden" id="untuk" value="${esc(admin[0].id)}">`) : ''}
     ${rutin ? opsiRutin(k.target || 1, k.jarak || '', k.jam || '') : ''}
     ${k && m && !rutin && !k.rutin && k.status === 'Baru' && !k.mulai && D.bisaJadwal ? opsiJadwal(k.jadwal) : ''}
@@ -383,6 +434,7 @@ function formKerjaan(k, rutin) {
       <label><input type="radio" name="mode" value="nanti">Nanti</label>
       <label><input type="radio" name="mode" value="selesai">Sudah selesai</label></fieldset>` : ''}
     ${PESAN}<div class="kaki"><button class="t utama">${k ? 'Simpan perubahan' : m ? 'Kirim ke admin' : 'Simpan'}</button></div></form>`);
+  if ($('#foto')) gambarFoto();
   if (matchMedia('(hover:hover)').matches) $('#judul').focus();
 }
 
@@ -393,6 +445,46 @@ function formSelesai(k, polos, draf) {
   if (kini?.k.id !== k.id || kini.jeda) kosongkan(); // foto yang belum terkirim tetap ada kalau form tertutup tidak sengaja
   kini = { k, polos, draf }; gambarSelesai('');
 }
+/* Foto petunjuk dari master: di formulir kerjaan dan di formulir revisi */
+function mulaiFoto(id, ada = [], rutin = false) {
+  kosongkan(); kini = { lampir: true, k: { id, file: [] }, ada, lepas: [], rutin };
+  return '<label class="f">Foto petunjuk (boleh kosong)</label><div id="foto"></div>';
+}
+const petak = (id, f, rutin, tambahan = '') => `<div class="petak" data-foto="${esc(f)}" data-dari="${esc(id)}" data-rutin="${rutin ? 1 : ''}">Memuat...${tambahan}</div>`;
+function gambarFoto(pesan) {
+  const w = $('#foto'); if (!w || !kini?.lampir) return;
+  const ada = kini.ada.filter(f => !kini.lepas.includes(f)), buang = (a, v) => `<button type="button" class="buang" data-a="${a}" data-i="${esc(v)}" aria-label="Buang foto">${IKON.tutup}</button>`;
+  w.innerHTML = (ada.length + antre.length ? `<div class="berkas">${ada.map(f => petak(kini.k.id, f, kini.rutin, buang('lepas', f))).join('')}${antre.map((f, i) => `<div><img src="${f.url}" alt="Foto ${i + 1}">${buang('buang', i)}</div>`).join('')}</div>` : '')
+    + '<div class="sumber"><button type="button" class="t kecil" data-a="kamera">Ambil foto</button><button type="button" class="t kecil" data-a="galeri">Pilih dari galeri</button></div>';
+  const p = w.closest('.dlg').querySelector('.pesan'); if (p) p.textContent = pesan || '';
+  isiPetak();
+}
+/** Muat foto petunjuk satu per satu ke petaknya */
+let memuatPetak = false;
+async function isiPetak() {
+  if (memuatPetak) return;
+  memuatPetak = true;
+  try {
+    for (let p; (p = document.querySelector('.petak:not([data-beres])'));) {
+      p.dataset.beres = 1;
+      try { const f = await ambilFile(p.dataset.dari, p.dataset.foto, !!p.dataset.rutin), i = new Image(); i.src = f.url; i.alt = 'Foto petunjuk'; p.firstChild.replaceWith(i); }
+      catch { if (p.isConnected) p.firstChild.textContent = 'Gagal dimuat'; }
+    }
+  } finally { memuatPetak = false; }
+}
+async function kirimLampiran(id, tombol, revisi) {
+  const rutin = kini.rutin, n = antre.length;
+  while (kini.lepas.length) { await kirim('lepas', { id, rutin, file: kini.lepas[0] }); kini.ada = kini.ada.filter(f => f !== kini.lepas[0]); kini.lepas.shift(); }
+  while (antre.length) {
+    tombol.textContent = `Mengirim foto ${n - antre.length + 1} dari ${n}...`;
+    const f = antre[0];
+    await kirim('lampir', { id, rutin, revisi, kunci: f.kunci, nama: f.nama, tipe: f.tipe, isi: await keBase64(f.blob) });
+    if (f.url) URL.revokeObjectURL(f.url); antre.shift();
+  }
+  kini = null;
+}
+const galeriFoto = (id, foto) => foto?.length ? `<div class="berkas">${foto.map(f => `<button data-a="lihat" data-id="${esc(id)}" data-f="${esc(f)}" class="petak" data-foto="${esc(f)}" data-dari="${esc(id)}">Memuat...</button>`).join('')}</div>` : '';
+
 /* Jeda: "Bantu toko" langsung berlaku, "Lainnya" wajib alasan dan foto */
 function formJeda(k) {
   if (kini?.k.id !== k.id || !kini.jeda) kosongkan();
@@ -416,7 +508,7 @@ function blokJeda(k, j) {
   const lain = j.alasan === 'Lainnya', sama = j.selesai && jamTeks(j.mulai).slice(0, 6) === jamTeks(j.selesai).slice(0, 6);
   return `<div class="izin ${j.status}" data-id="${esc(k.id)}" data-j="${esc(j.id)}">
     <p><b>${lain ? (j.status === 'tunggu' ? 'Minta izin jeda' : 'Jeda lainnya') : esc(j.alasan)}</b>${j.teks ? ': ' + esc(j.teks) : ''}</p>
-    <p class="ket">${jamTeks(j.mulai)} sampai ${j.selesai ? (sama ? jamPendek(j.selesai) : jamTeks(j.selesai)) : 'sekarang'}${j.status === 'tolak' ? '<br><b>Ditolak, waktunya tetap dihitung</b>' + (j.catatan ? ': ' + esc(j.catatan) : '') : lain && j.status === 'ok' ? '<br>Diizinkan' : ''}</p>
+    <p class="ket">${jamTeks(j.mulai)} sampai ${j.selesai ? (sama ? jamPendek(j.selesai) : jamTeks(j.selesai)) + (j.oto ? ' (jalan lagi otomatis)' : '') : 'sekarang'}${j.status === 'tolak' ? '<br><b>Ditolak, waktunya tetap dihitung</b>' + (j.catatan ? ': ' + esc(j.catatan) : '') : lain && j.status === 'ok' ? '<br>Diizinkan' : ''}</p>
     ${lain ? `<div class="aksi">${j.file ? `<button class="t kecil" data-a="lihat" data-id="${esc(k.id)}" data-f="${esc(j.file)}">Lihat foto</button>` : ''}
       ${j.status !== 'ok' ? `<button class="t kecil" data-a="terimaJeda">${j.status === 'tolak' ? 'Izinkan saja' : 'Izinkan'}</button>` : ''}
       ${j.status !== 'tolak' ? '<button class="t kecil bahaya" data-a="ftolak">Tolak</button>' : ''}</div>` : ''}</div>`;
@@ -424,6 +516,7 @@ function blokJeda(k, j) {
 
 function kosongkan() { antre.forEach(f => f.url && URL.revokeObjectURL(f.url)); antre = []; }
 function gambarSelesai(catatan = $('#cat')?.value || '', pesan = '') {
+  if (kini.lampir) return gambarFoto(pesan);
   if (kini.jeda) return gambarJeda(catatan, pesan);
   const { k, polos } = kini, tambah = k.status === 'Selesai', ada = antre.length;
   buka(tambah ? 'Tambah bukti' : polos ? 'Selesaikan kerjaan' : 'Unggah bukti', `<div id="fselesai"><p class="penuh"><b>${esc(k.judul)}</b></p>
@@ -440,7 +533,8 @@ function rincian(k) {
   const m = master(), beres = k.status === 'Selesai', lewatHari = k.status === 'Terlewat' || k.status === 'Libur', milik = k.penulis === 'Admin';
   buka(k.judul, `<div data-id="${esc(k.id)}">
     ${k.deskripsi ? `<p class="penuh">${esc(k.deskripsi)}</p>` : ''}
-    ${k.perbaikan && !beres ? `<p class="perbaiki"><b>Perlu diperbaiki:</b> ${esc(k.perbaikan)}</p>` : ''}
+    ${galeriFoto(k.id, k.foto)}
+    ${(k.revisi?.length ? k.revisi : k.perbaikan ? [{ teks: k.perbaikan, foto: [] }] : []).map((x, i, a) => `<div class="perbaiki"><b>Revisi${a.length > 1 ? ' ke-' + (i + 1) : ''}:</b> ${esc(x.teks)}${x.waktu ? `<p class="ket">${jamTeks(x.waktu)}</p>` : ''}${galeriFoto(k.id, x.foto)}</div>`).reverse().join('')}
     ${m ? `<dl><dt>Admin</dt><dd>${esc(k.namaAdmin)}</dd><dt>Ditulis</dt><dd>${jamTeks(k.dibuat)}</dd>
       ${k.tanpaTimer ? '' : `<dt>Mulai</dt><dd>${jamTeks(k.mulai)}${k.otomatis ? ' (otomatis)' : ''}</dd>`}<dt>Selesai</dt><dd>${k.status === 'Libur' ? 'Libur' : lewatHari ? KET_LEWAT : jamTeks(k.selesai)}</dd>
       ${k.target ? `<dt>Jumlah</dt><dd>${k.hitung} dari minimal ${k.target} kali</dd>` : ''}
@@ -450,9 +544,10 @@ function rincian(k) {
     ${beres || k.file.length ? `<h3>Bukti</h3>${k.file.length ? `<div class="berkas">${k.file.map(f => `<button data-a="lihat" data-id="${esc(k.id)}" data-f="${esc(f.id)}">${f.tipe === 'application/pdf' ? 'PDF' : 'Foto'}${f.putaran >= 0 ? ' ke-' + (f.putaran + 1) : ''}<br>${esc(f.nama)}</button>`).join('')}</div>` : `<p class="penuh">${ketBukti(k)}</p>`}` : ''}
     ${PESAN}<div class="kaki">
     ${!m && beres ? `<button class="t" data-a="unggah" data-id="${esc(k.id)}">Tambah bukti</button>` : ''}
-    ${m && beres ? '<button class="t" data-a="fulang">Minta dikerjakan lagi</button>' : ''}
+    ${m && beres ? '<button class="t" data-a="fulang">Revisi</button>' : ''}
     ${(m && !lewatHari) || (milik && !tuntas(k)) ? '<button class="t" data-a="ubah">Ubah</button>' : ''}
     ${m || (milik && k.status === 'Baru') ? '<button class="t bahaya" data-a="fhapus">Hapus</button>' : ''}</div></div>`);
+  isiPetak();
 }
 
 function formAdmin() {
@@ -485,14 +580,14 @@ async function jadikanFoto(g, w, h, nama) {
 }
 /** Pengerjaan ke berapa (mulai dari 0) yang sedang diisi buktinya */
 const ke = k => k.target ? k.hitung - (k.status === 'Selesai' ? 1 : 0) : undefined;
-const penuh = () => kini.jeda ? antre.length >= 1 : antre.length + kini.k.file.filter(f => !kini.k.target || f.putaran === ke(kini.k)).length >= 20;
+const penuh = () => kini.lampir ? antre.length + kini.ada.length - kini.lepas.length >= 10 : kini.jeda ? antre.length >= 1 : antre.length + kini.k.file.filter(f => !kini.k.target || f.putaran === ke(kini.k)).length >= 20;
 $('#pilihFile').onchange = $('#kamHp').onchange = async e => {
   const f = [...e.target.files]; if (!f.length || !kini) return;
   let pesan = '';
   kabar('Menyiapkan file...');
   for (const x of f) {
-    if (penuh()) { pesan = kini.jeda ? 'Cukup satu foto, yang pertama dipakai.' : 'Maksimal 20 bukti untuk satu kerjaan.'; break; }
-    if (kini.jeda && /pdf/i.test(x.type || x.name)) { pesan = 'Lampiran jeda harus berupa foto.'; continue; }
+    if (penuh()) { pesan = kini.lampir ? 'Maksimal 10 foto petunjuk.' : kini.jeda ? 'Cukup satu foto, yang pertama dipakai.' : 'Maksimal 20 bukti untuk satu kerjaan.'; break; }
+    if ((kini.jeda || kini.lampir) && /pdf/i.test(x.type || x.name)) { pesan = 'Lampiran harus berupa foto.'; continue; }
     try { antre.push(await siapkan(x)); } catch (err) { pesan = err.message; }
   }
   try { $('#toast').hidePopover(); } catch {}
@@ -519,12 +614,12 @@ async function bukaKamera() {
     if (!K.open) return; // pengguna sudah menutup kamera
     gagalKam = true; K.close();
     gambarSelesai(undefined, e.name === 'NotAllowedError' ? 'Izin kamera ditolak. Izinkan kamera untuk situs ini di pengaturan browser, lalu coba lagi.' : 'Kamera tidak bisa dibuka di aplikasi.');
-    $('.sumber').insertAdjacentHTML('beforeend', '<button class="t" data-a="kamHp">Pakai kamera HP (foto bisa ikut tersimpan di galeri)</button>');
+    $('.sumber').insertAdjacentHTML('beforeend', '<button type="button" class="t" data-a="kamHp">Pakai kamera HP (foto bisa ikut tersimpan di galeri)</button>');
   }
 }
 $('#jepret').onclick = async () => {
   if (!V.videoWidth) return;
-  if (penuh()) return infoKam('Sudah 20 bukti, itu batasnya.');
+  if (penuh()) return infoKam('Jumlah fotonya sudah penuh.');
   $('#jepret').disabled = true;
   try { antre.push(await jadikanFoto(V, V.videoWidth, V.videoHeight, 'Foto ' + (antre.length + 1))); jumlahJepret++; infoKam(); navigator.vibrate?.(40); if (kini.jeda) K.close(); }
   catch { infoKam('Foto gagal diambil. Coba lagi.'); }
@@ -532,7 +627,7 @@ $('#jepret').onclick = async () => {
 };
 $('#kamGanti').onclick = async () => { arah = arah === 'environment' ? 'user' : 'environment'; try { await nyalakan(); } catch { infoKam('Kamera itu tidak bisa dibuka.'); } };
 $('#kamTutup').onclick = () => K.close();
-K.addEventListener('close', () => { matikan(); const g = gagalKam; gagalKam = false; if (!g && kini && $('#fselesai')) gambarSelesai(); });
+K.addEventListener('close', () => { matikan(); const g = gagalKam; gagalKam = false; if (!g && kini && $('#fselesai, #foto')) gambarSelesai(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && K.open && aliran) K.close(); });
 
 async function kirimAntrean(id, tombol) {
@@ -544,12 +639,16 @@ async function kirimAntrean(id, tombol) {
     if (f.url) URL.revokeObjectURL(f.url); antre.shift();
   }
 }
-async function lihat(id, fid) {
+async function ambilFile(id, fid, rutin) {
   let f = isiFile.get(fid);
   if (!f) {
-    const h = await kirim('berkas', { id, file: fid }), b = Uint8Array.from(atob(h.isi), c => c.charCodeAt(0));
+    const h = await kirim('berkas', { id, file: fid, rutin }), b = Uint8Array.from(atob(h.isi), c => c.charCodeAt(0));
     f = { nama: h.nama, tipe: h.tipe, url: URL.createObjectURL(new Blob([b], { type: h.tipe })) }; isiFile.set(fid, f);
   }
+  return f;
+}
+async function lihat(id, fid) {
+  const f = await ambilFile(id, fid);
   const pdf = f.tipe === 'application/pdf';
   buka(f.nama, `<div class="lihat" data-id="${esc(id)}">${pdf ? '' : `<img src="${f.url}" alt="${esc(f.nama)}">`}
     <div class="kaki">${pdf ? `<a class="t utama" style="text-decoration:none;text-align:center" href="${f.url}" target="_blank">Buka PDF</a>` : ''}<a class="t" style="text-decoration:none" href="${f.url}" download="${esc(f.nama)}">Unduh</a><button class="t" data-a="rinci" data-id="${esc(id)}">Kembali</button></div></div>`);
@@ -557,11 +656,12 @@ async function lihat(id, fid) {
 
 /* ---------- Tombol ---------- */
 const A = {
-  segar: b => lewat(b, () => kirim('data')),
+  segar: b => lewat(b, () => { kosongkanArsip(); return kirim('data'); }),
   aktivasi: () => { layarAktivasi = !layarAktivasi; gambar(); },
   tab: b => { tab = b.dataset.t; if (tab === 'aktif') bulan = null; gambar(); },
-  bulan: b => { const [y, m] = (bulan || D.hariIni.slice(0, 7)).split('-').map(Number), d = new Date(Date.UTC(y, m - 1 + +b.dataset.g, 1));
-    const lalu = bulan; bulan = d.toISOString().slice(0, 7); lewat(b, async () => { try { await kirim('data'); } catch (e) { bulan = lalu; throw e; } }); },
+  lipat: b => { const g = b.dataset.g; bukaTutup.set(g, b.getAttribute('aria-expanded') !== 'true');
+    if (arsip.get(g) === 'gagal') arsip.delete(g);
+    gambar(); document.querySelector(`[data-g="${g}"]`)?.focus({ preventScroll: true }); },
   baru: () => formKerjaan(),
   tutup, admin: () => formAdmin(),
   menu: () => buka('Menu', `<div class="kaki" style="flex-direction:column;margin-top:0">${master() ? '<button class="t" data-a="admin">Akun admin</button>' : ''}
@@ -606,18 +706,27 @@ const A = {
     if (draf) await kirim('buat', { ...draf, catatan: $('#cat').value });
     await kirimAntrean(k.id, t); beres(k.status === 'Selesai' ? 'Bukti terkirim.' : 'Bukti terkirim, ' + teksSelesai(k) + '.');
   }),
+  lepas: b => { kini.lepas.push(b.dataset.i); gambarSelesai(); },
   lihat: b => lewat(b, () => lihat(b.dataset.id, b.dataset.f)),
   fhapus: (b, k) => buka('Hapus kerjaan ini?', `<div data-id="${esc(k.id)}"><p class="penuh">"${esc(k.judul)}" akan hilang dari daftar.${k.rutin ? ' Ini hanya menghapus yang hari itu. Supaya tidak berulang lagi, tekan Hentikan di tab Rutin.' : ''}</p>${PESAN}<div class="kaki"><button class="t bahaya" data-a="hapus">Hapus</button><button class="t" data-a="rinci" data-id="${esc(k.id)}">Batal</button></div></div>`),
   aturLibur: () => formLibur(),
   libur: b => lewat(b, async () => { const di = !!b.closest('dialog'), on = !!b.dataset.on; await kirim('libur', { admin: b.dataset.adm, tanggal: b.dataset.tgl, aktif: on }); if (di) formLibur();
-    kabar(on ? 'Ditandai libur. Kerjaan rutin hari ini dilewati.' : 'Libur dibatalkan.'); }),
+    kabar(on ? 'Ditandai libur. Kerjaan rutin dilewati, yang dijeda tetap berhenti.' : 'Libur dibatalkan.'); }),
   ubahRutin: b => formKerjaan(cariRutin(b), true),
   fstop: b => { const x = cariRutin(b); buka('Hentikan kerjaan rutin ini?', `<div data-r="${esc(x.id)}"><p class="penuh">"${esc(x.judul)}" tidak akan muncul lagi mulai sekarang. Riwayatnya tetap ada.</p>${PESAN}<div class="kaki"><button class="t bahaya" data-a="stop">Hentikan</button><button class="t" data-a="tutup">Batal</button></div></div>`); },
   stop: b => lewat(b, async () => { await kirim('rutinStop', { id: cariRutin(b).id }); tutup(); kabar('Kerjaan rutin dihentikan.'); }),
   hapus: (b, k) => lewat(b, async () => { await kirim('hapus', { id: k.id }); tutup(); kabar('Kerjaan dihapus.'); }),
-  fulang: (b, k) => buka('Minta dikerjakan lagi', `<div data-id="${esc(k.id)}"><label class="f" for="fix">Apa yang perlu diperbaiki?</label><textarea class="in" id="fix" maxlength="2000"></textarea>
-    <p class="ket">Timer melanjutkan waktu sebelumnya saat admin menekan "Mulai kerjakan" lagi.</p>${PESAN}<div class="kaki"><button class="t utama" data-a="ulang">Kirim ke admin</button></div></div>`),
-  ulang: (b, k) => lewat(b, async () => { await kirim('ulang', { id: k.id, catatan: $('#fix').value }); tab = 'aktif'; bulan = null; gambar(); tutup(); kabar('Dikirim lagi ke admin.'); }),
+  fulang: (b, k) => {
+    buka('Revisi', `<div data-id="${esc(k.id)}" data-kunci="${idBaru()}" id="frevisi"><p class="penuh"><b>${esc(k.judul)}</b></p><label class="f" for="fix">Apa yang perlu diperbaiki?</label><textarea class="in" id="fix" maxlength="2000"></textarea>
+    ${D.bisaFoto ? mulaiFoto(k.id) : ''}
+    <p class="ket">Kerjaan langsung aktif lagi dan timernya melanjutkan waktu sebelumnya.</p>${PESAN}<div class="kaki"><button class="t utama" data-a="ulang">Kirim revisi</button></div></div>`);
+    gambarFoto();
+  },
+  ulang: (b, k) => lewat(b, async t => {
+    await kirim('ulang', { id: k.id, catatan: $('#fix').value, kunci: $('#frevisi').dataset.kunci });
+    if ($('#foto')) await kirimLampiran(k.id, t, true);
+    tab = 'aktif'; gambar(); tutup(); kabar('Revisi dikirim, kerjaan aktif lagi.');
+  }),
   akunKode: b => lewat(b, async () => { await kirim('akunKode', { akun: b.closest('[data-akun]').dataset.akun }); formAdmin(); }),
   akunStatus: b => lewat(b, async () => { await kirim('akunStatus', { akun: b.closest('[data-akun]').dataset.akun, aktif: !!b.dataset.on }); formAdmin(); }),
   salin: async b => { const a = D.akun.find(x => x.id === b.closest('[data-akun]').dataset.akun);
@@ -632,8 +741,8 @@ const selesaikan = (b, bukti) => lewat(b, async () => {
 });
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b || b.disabled) return;
-  const id = b.dataset.id || b.closest('[data-id]')?.dataset.id, k = id && D?.kerjaan.find(x => x.id === id);
-  if (id && !k) { tutup(); kabar('Kerjaan ini sudah berubah. Daftar diperbarui.'); kirim('data').catch(() => {}); return; }
+  const id = b.dataset.id || b.closest('[data-id]')?.dataset.id, k = id && cariK(id);
+  if (id && !k && !b.closest('#foto')) { tutup(); kabar('Kerjaan ini sudah berubah. Daftar diperbarui.'); kirim('data').catch(() => {}); return; }
   A[b.dataset.a]?.(b, k);
 });
 document.addEventListener('change', e => { if (e.target.id === 'rutin') { $('#opsi').hidden = !e.target.checked; if ($('#sekali')) $('#sekali').hidden = e.target.checked; return; } if (e.target.id === 'saring') { saringan = e.target.value; gambar(); } });
@@ -649,7 +758,7 @@ document.addEventListener('submit', e => {
   });
   if (f.id === 'flibur') lewat(b, async () => { await kirim('libur', { admin: v('#ladm'), tanggal: v('#ltgl'), aktif: true }); formLibur(); kabar('Hari libur disimpan.'); });
   if (f.id === 'fadmin') lewat(b, async () => { await kirim('akunTambah', { nama: v('#nadmin') }); formAdmin(); });
-  if (f.id === 'fkerja') lewat(b, async () => {
+  if (f.id === 'fkerja') lewat(b, async t => {
     const id = f.dataset.id, isi = { id, judul: v('#judul'), deskripsi: v('#des'), target: v('#target'), jarak: v('#jarak'), jam: v('#jam') };
     if (f.querySelector('#jamMulai') && !f.querySelector('#rutin')?.checked) {
       const tgl = v('#tglMulai'), jam = v('#jamMulai');
@@ -657,11 +766,12 @@ document.addEventListener('submit', e => {
       if (!jam && tgl && tgl !== D.hariIni) throw new Error('Isi juga jam mulainya.');
       isi.jadwal = jam ? tgl + 'T' + jam : '';
     }
-    if (f.dataset.ubah) { await kirim(f.dataset.ubah, isi); tutup(); kabar('Perubahan disimpan.'); return; }
+    if (f.dataset.ubah) { await kirim(f.dataset.ubah, isi); if (f.querySelector('#foto')) await kirimLampiran(id, t); tutup(); kabar('Perubahan disimpan.'); return; }
     const mode = f.querySelector('[name=mode]:checked')?.value;
     if (mode === 'selesai') return formSelesai({ id, judul: isi.judul, status: 'Baru', file: [] }, true, { ...isi, mode });
     const rutin = !!f.querySelector('#rutin')?.checked;
     await kirim('buat', { ...isi, admin: v('#untuk'), mode, rutin });
+    if (f.querySelector('#foto')) { kini.rutin = rutin; await kirimLampiran(id, t); }
     tab = rutin ? 'rutin' : 'aktif'; bulan = null; gambar(); tutup(); kabar(rutin ? 'Kerjaan rutin dibuat. Salinan hari ini sudah dikirim.' : isi.jadwal ? 'Kerjaan dikirim, mulai otomatis ' + jamTeks(Date.parse(isi.jadwal + ':00+07:00')) + '.' : master() ? 'Kerjaan dikirim ke admin.' : 'Kerjaan tersimpan.');
   });
 });
